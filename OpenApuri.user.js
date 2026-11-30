@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OpenApuri
 // @namespace    https://github.com/ljrant/OpenApuri
-// @version      1.0.46
+// @version      1.0.47
 // @description  OpenApuri: yksi asennus, Wilman työkalut, värikoodatut lisänäkymät ja moduuliasetukset
 // @match        https://*.inschool.fi/*
 // @run-at       document-start
@@ -1113,7 +1113,7 @@ try {
                 .slice(0,5);
               const best=options[0],runnerUp=options[1];
               const nearTie=Boolean(best&&runnerUp&&best.score-runnerUp.score<=0.05+1e-9);
-              const autoChecked=Boolean(best&&best.score>0.75&&!nearTie);
+              const autoChecked=Boolean(best&&best.score>=0.50&&!nearTie);
               return {name,options,selected:best?0:-1,checked:autoChecked,nearTie};
             });
             const scroll=document.createElement('div');scroll.style.cssText='max-height:340px;overflow:auto;border:1px solid #cbd9db;border-radius:6px;margin:6px 0';
@@ -1191,7 +1191,7 @@ try {
             };
             scroll.append(table);output.append(scroll,selectedCount);
             const legend=document.createElement('p');
-            legend.textContent='Vihreä 90–100 % · keltainen 75–89 % · oranssi 51–74 % · punainen 0–50 %. Yli 75 % osuma rastitetaan automaattisesti vain, jos ero seuraavaan vaihtoehtoon on yli 5 prosenttiyksikköä. Muut valitaan itse.';
+            legend.textContent='Vihreä 90–100 % · keltainen 75–89 % · oranssi 51–74 % · punainen 0–50 %. Vähintään 50 % osuma rastitetaan automaattisesti vain, jos ero seuraavaan vaihtoehtoon on yli 5 prosenttiyksikköä. Muut valitaan itse.';
             legend.style.cssText='font-size:11px;color:#526b70;margin:4px 0 8px';
             output.append(legend);
             syncSelection();
