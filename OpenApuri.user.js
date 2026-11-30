@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OpenApuri
 // @namespace    https://github.com/ljrant/OpenApuri
-// @version      1.0.36
+// @version      1.0.37
 // @description  OpenApuri: yksi asennus, Wilman työkalut, värikoodatut lisänäkymät ja moduuliasetukset
 // @match        https://*.inschool.fi/*
 // @run-at       document-start
@@ -1128,8 +1128,48 @@ try {
         return box;
       }
 
+      function installRecipientImportButton(){
+        if(document.getElementById('oa-recipient-import-open'))return true;
+        const native=$(SEL.recipientsOpen);
+        if(!native||!native.isConnected)return false;
+        const trigger=document.createElement('button');
+        trigger.type='button';
+        trigger.id='oa-recipient-import-open';
+        trigger.textContent='Vastaanottajat nimilistasta';
+        trigger.title='Lisää vastaanottajia leikepöydälle kopioidusta nimilistasta';
+        trigger.style.cssText='display:inline-flex;align-items:center;margin:4px 6px;padding:7px 11px;background:var(--oa-primary,#147c6e);color:white;border:1px solid var(--oa-primary,#147c6e);border-radius:5px;cursor:pointer;font:inherit;vertical-align:middle';
+        native.insertAdjacentElement('afterend',trigger);
+        const overlay=document.createElement('div');overlay.id='oa-recipient-import-overlay';
+        overlay.hidden=true;
+        overlay.style.cssText='position:fixed;inset:0;z-index:2147483640;background:rgba(13,33,40,.48);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box';
+        const dialog=document.createElement('section');
+        dialog.setAttribute('role','dialog');
+        dialog.setAttribute('aria-modal','true');
+        dialog.setAttribute('aria-label','Vastaanottajat nimilistasta');
+        dialog.style.cssText='position:relative;width:min(620px,96vw);max-height:min(85vh,850px);overflow:auto;background:var(--oa-surface,#fff);color:var(--oa-text,#173c48);border:2px solid var(--oa-primary,#147c6e);border-radius:10px;padding:16px;box-shadow:0 12px 42px #0005;font:14px/1.45 system-ui';
+        const close=document.createElement('button');close.type='button';close.textContent='Sulje ×';close.setAttribute('aria-label','Sulje nimilistan tuonti');
+        close.style.cssText='float:right;margin:0 0 8px 8px;padding:6px 10px;border:1px solid #aac2c6;border-radius:5px;background:transparent;color:inherit;cursor:pointer';
+        const panel=studentImport();panel.style.margin='0';
+        dialog.append(close,panel);overlay.append(dialog);document.body.append(overlay);
+        // Inline display:flex would override the native [hidden] rule.
+        const hide=()=>{overlay.hidden=true;overlay.style.display='none';trigger.focus()};
+        const show=()=>{overlay.hidden=false;overlay.style.display='flex';dialog.querySelector('textarea')?.focus()};
+        hide();
+        trigger.onclick=show;close.onclick=hide;
+        overlay.addEventListener('click',event=>{if(event.target===overlay)hide()});
+        overlay.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();hide()}});
+        return true;
+      }
+      if(!installRecipientImportButton()){
+        const observer=new MutationObserver(()=>{
+          if(installRecipientImportButton())observer.disconnect();
+        });
+        observer.observe(document.documentElement,{childList:true,subtree:true});
+        setTimeout(()=>observer.disconnect(),20000);
+      }
+
       function draw(){
-       aside.replaceChildren();aside.append(navigation);refreshNavigation();const header=label('h2','Viestikirjasto');header.style.margin='0 0 10px';aside.append(header);aside.append(studentImport());
+       aside.replaceChildren();aside.append(navigation);refreshNavigation();const header=label('h2','Viestikirjasto');header.style.margin='0 0 10px';aside.append(header);
        if(tab==='drafts'){
         const seenSubjects=new Set();
         const drafts=listHistory().filter(item=>{const key=String(item.subject||'').trim().toLocaleLowerCase('fi')||'(nimetön)';if(seenSubjects.has(key))return false;seenSubjects.add(key);return true});
