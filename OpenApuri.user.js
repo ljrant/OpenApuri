@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OpenApuri
 // @namespace    https://github.com/ljrant/OpenApuri
-// @version      1.0.32
+// @version      1.0.33
 // @description  OpenApuri: yksi asennus, Wilman työkalut, värikoodatut lisänäkymät ja moduuliasetukset
 // @match        https://*.inschool.fi/*
 // @run-at       document-start
@@ -973,8 +973,86 @@ try {
       window.addEventListener('openapuri:compose-to-template',()=>{const current=collectDraft();pendingTemplate={title:String(current.subject||'Uusi viestipohja'),subject:current.subject||'',body:current.bodyHtml||current.body||'',category:'Yleinen',recipientRule:'ei_valintaa',messageMode:'group',recipients:null};edit=-1;tab='templates';aside.hidden=false;editor()});
       const b=(name,fn)=>{const x=document.createElement('button');x.type='button';x.textContent=name;x.onclick=fn;x.style.cssText='border:1px solid #b9cbd9;background:#eff6fb;border-radius:6px;padding:7px;margin:4px;color:#234968;cursor:pointer;font:inherit';return x};
       const label=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+
+      // Clipboard-to-student recipient review: never auto-confirm fuzzy matches.
+      function studentImport(){
+        const box=document.createElement('section');box.style.cssText='border:1px solid #9cd7c5;border-radius:8px;padding:12px;margin:12px 0';
+        const title=document.createElement('h3');title.textContent='Opiskelijat nimilistasta';box.append(title);
+        const area=document.createElement('textarea');area.rows=4;area.placeholder='Etunimi Sukunimi\nSukunimi, Etunimi';area.style.cssText='width:100%;box-sizing:border-box;padding:8px';box.append(area);
+        const output=document.createElement('div'),status=document.createElement('p');status.setAttribute('role','status');
+        const btn=(name,action)=>{const e=document.createElement('button');e.type='button';e.textContent=name;e.onclick=action;e.style.cssText='padding:7px;margin:5px;border:1px solid #9bb9c8;border-radius:5px';return e};
+        const norm=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+        const tokens=x=>norm(x).split(' ').sort().join(' ');
+        const dist=(a,b)=>{a=tokens(a);b=tokens(b);let row=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){let p=row[0];row[0]=i;for(let j=1;j<=b.length;j++){let v=row[j];row[j]=Math.min(row[j]+1,row[j-1]+1,p+(a[i-1]===b[j-1]?0:1));p=v}}return row[b.length]};
+        const score=(a,b)=>{const x=tokens(a),y=tokens(b);if(!x||!y)return 0;if(x===y)return 1;const shared=x.split(' ').filter(z=>y.split(' ').includes(z)).length/Math.max(x.split(' ').length,y.split(' ').length);return 0.65*(1-dist(a,b)/Math.max(x.length,y.length))+0.35*shared};
+        const sleepSearch=()=>new Promise(r=>setTimeout(r,700));
+        const setSearch=(el,value)=>{const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')?.set;if(setter)setter.call(el,value);else el.value=value;dispatchBasicEvents(el)};
+        const candidates=()=>[...document.querySelectorAll('#recipients-search-results button.student-block')].filter(el=>el.getClientRects().length&&!el.disabled).map(el=>({name:(el.innerText||el.textContent||'').replace(/\s+/g,' ').trim(),id:el.getAttribute('data-id')||el.getAttribute('data-recipient-id')||el.getAttribute('data-student-id')||el.getAttribute('value')||''}));
+        let rows=[],busy=false;
+        box.append(btn('Liitä leikepöydältä',async()=>{try{area.value=await navigator.clipboard.readText()}catch{area.focus();status.textContent='Liitä nimet Ctrl+V:llä.'}}));
+        box.append(btn('Etsi opiskelijat',async()=>{
+          if(busy)return;const names=[...new Map(area.value.split(/[\n\r;\t]+/).map(x=>x.trim()).filter(Boolean).map(x=>[norm(x),x])).values()].slice(0,100);
+          if(!names.length){status.textContent='Liitä ensin opiskelijoiden nimet.';return}
+          if(!await openRecipientsPanel()){status.textContent='Wilman vastaanottajavalitsinta ei voitu avata.';return}
+          busy=true;rows=[];output.replaceChildren();
+          try{
+            for(let i=0;i<names.length;i++){
+              const name=names[i],input=$(SEL.recipientsSearchInput);if(!input)break;
+              status.textContent='Haetaan '+(i+1)+'/'+names.length;
+              const clean=name.replace(/^([^,]+),\s*(.+)$/,'$2 $1');
+              const found=new Map();
+              for(const query of [...new Set([clean,clean.split(' ').sort((a,b)=>b.length-a.length)[0]])]){
+                setSearch(input,query);await sleepSearch();
+                for(const c of candidates())found.set(norm(c.name)+'|'+c.id,c);
+              }
+              rows.push({name,options:[...found.values()].map(x=>({...x,score:score(clean,x.name)})).filter(x=>x.score>=0.58).sort((a,b)=>b.score-a.score).slice(0,5),selected:-1,confirmed:false});
+            }
+            for(const row of rows){
+              const line=document.createElement('div');line.style.cssText='padding:7px 0;border-bottom:1px solid #ddd';
+              const name=document.createElement('strong');name.textContent=row.name;line.append(name);
+              if(!row.options.length){const none=document.createElement('p');none.textContent='Ei riittävää osumaa – ei lisätä.';line.append(none);output.append(line);continue}
+              const select=document.createElement('select');select.style.cssText='width:100%;margin:5px 0;padding:5px';select.setAttribute('aria-label','Opiskelija: '+row.name);
+              const blank=document.createElement('option');blank.textContent='Valitse oikea opiskelija';blank.value='-1';select.append(blank);
+              row.options.forEach((v,i)=>{const opt=document.createElement('option');opt.value=String(i);opt.textContent=v.name+' ('+Math.round(v.score*100)+' %)';select.append(opt)});
+              const exact=row.options.filter(x=>x.score===1);if(exact.length===1){row.selected=row.options.indexOf(exact[0]);select.value=String(row.selected)}
+              const check=document.createElement('input');check.type='checkbox';
+              const confirm=document.createElement('label');confirm.append(check,document.createTextNode(' Vahvistan oikeaksi opiskelijaksi'));
+              select.onchange=()=>{row.selected=Number(select.value);row.confirmed=false;check.checked=false};
+              check.onchange=()=>{row.confirmed=check.checked&&row.selected>=0;if(!row.confirmed)check.checked=false};
+              line.append(select,confirm);output.append(line);
+            }
+            output.append(btn('Lisää vahvistetut vastaanottajiksi',async()=>{
+              if(busy)return;const approved=rows.filter(x=>x.confirmed&&x.selected>=0);
+              if(!approved.length){status.textContent='Vahvista ensin lisättävät opiskelijat.';return}
+              busy=true;let done=0;const skipped=[];
+              try{
+                if(!await openRecipientsPanel())throw Error('Vastaanottajavalitsin ei avautunut');
+                for(const row of approved){
+                  const target=row.options[row.selected],input=$(SEL.recipientsSearchInput);
+                  if(!input){skipped.push(row.name);continue}
+                  setSearch(input,target.name);await sleepSearch();
+                  const matching=[...document.querySelectorAll('#recipients-search-results button.student-block')].filter(el=>{
+                    if(!el.getClientRects().length||el.disabled)return false;
+                    const name=(el.innerText||el.textContent||'').replace(/\s+/g,' ').trim();
+                    const id=el.getAttribute('data-id')||el.getAttribute('data-recipient-id')||el.getAttribute('data-student-id')||el.getAttribute('value')||'';
+                    return norm(name)===norm(target.name)&&(!target.id||target.id===id);
+                  });
+                  if(matching.length!==1){skipped.push(row.name);continue}
+                  matching[0].click();done++;await new Promise(r=>setTimeout(r,240));
+                }
+                await clickSummaryOrCloseButtons();
+                status.textContent='Valittu '+done+' vastaanottajaa. Tarkista lopullinen vastaanottajalista Wilmassa ennen lähettämistä.'+(skipped.length?' Ei lisätty: '+skipped.join(', '):'');
+                output.replaceChildren();
+              }catch(e){status.textContent='Lisäys keskeytyi: '+e.message+'. Tarkista Wilman vastaanottajat.'}finally{busy=false}
+            }));
+            status.textContent='Tarkista jokainen osuma. Vain erikseen rastitetut opiskelijat lisätään.';
+          }catch(e){status.textContent='Nimihaku epäonnistui: '+e.message}finally{busy=false}
+        }));
+        box.append(status,output);return box;
+      }
+
       function draw(){
-       aside.replaceChildren();aside.append(navigation);refreshNavigation();const header=label('h2','Viestikirjasto');header.style.margin='0 0 10px';aside.append(header);
+       aside.replaceChildren();aside.append(navigation);refreshNavigation();const header=label('h2','Viestikirjasto');header.style.margin='0 0 10px';aside.append(header);aside.append(studentImport());
        if(tab==='drafts'){
         const seenSubjects=new Set();
         const drafts=listHistory().filter(item=>{const key=String(item.subject||'').trim().toLocaleLowerCase('fi')||'(nimetön)';if(seenSubjects.has(key))return false;seenSubjects.add(key);return true});
