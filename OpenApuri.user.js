@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OpenApuri
 // @namespace    https://github.com/ljrant/OpenApuri
-// @version      1.0.45
+// @version      1.0.46
 // @description  OpenApuri: yksi asennus, Wilman työkalut, värikoodatut lisänäkymät ja moduuliasetukset
 // @match        https://*.inschool.fi/*
 // @run-at       document-start
@@ -991,30 +991,53 @@ try {
         const clean=x=>String(x||'').trim().replace(/^([^,]+),\s*(.+)$/,'$2 $1');
         const dist=(a,b)=>{a=tokens(a);b=tokens(b);let row=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){let p=row[0];row[0]=i;for(let j=1;j<=b.length;j++){let v=row[j];row[j]=Math.min(row[j]+1,row[j-1]+1,p+(a[i-1]===b[j-1]?0:1));p=v}}return row[b.length]};
         const score=(a,b)=>{const x=tokens(a),y=tokens(b);if(!x||!y)return 0;if(x===y)return 1;const shared=x.split(' ').filter(z=>y.split(' ').includes(z)).length/Math.max(x.split(' ').length,y.split(' ').length);return 0.65*(1-dist(a,b)/Math.max(x.length,y.length))+0.35*shared};
-        const personNameFromInput=value=>String(value||'').replace(/(?:\s*[-–—]\s*|\s+)(?:opiskelija|oppilas|opettaja\s*\/\s*henkilökunta|opettaja|muu\s+henkilökunta|henkilökunta)\s*$/i,'').trim();
+        // Keep only personal names for score calculations. Directory links can
+        // render extra staff codes, role badges and role descriptions as text.
+        const roleWords=/(?:opiskelija|oppilas|opettaja|opettajat|opettaja\s*\/\s*henkilökunta|muu\s+henkilökunta|henkilökunta|henkilöstö|staff|teacher|student)/i;
+        const stripDisplayMetadata=(text,staff=false)=>{
+          let value=String(text||'').replace(/\u00a0/g,' ').replace(/\s+/g,' ').trim();
+          // Cut at the first role marker, including when more decorations follow.
+          const role=roleWords.exec(value);
+          const hadRole=Boolean(role);
+          if(role)value=value.slice(0,role.index).replace(/[\s\-–—,/|:]+$/,'').trim();
+          // Parenthesized staff initials and suffixes are not part of names.
+          if(staff)value=value.replace(/\s*[\[(][A-ZÅÄÖ0-9]{2,8}[\])]\s*$/,'').trim();
+          if(staff&&hadRole){
+            const parts=value.split(/\s+/);
+            // Common Wilma abbreviations may be uppercase or mixed case.
+            if(parts.length>=3&&/^[A-Za-zÅÄÖåäö]{2,5}$/.test(parts[parts.length-1])&&
+              (parts[parts.length-1]===parts[parts.length-1].toUpperCase()||
+               /^[A-ZÅÄÖ][a-zåäö]{1,4}$/.test(parts[parts.length-1])))
+              parts.pop();
+            value=parts.join(' ');
+          }
+          return value.trim();
+        };
+        const personNameFromInput=value=>stripDisplayMetadata(value,false);
         const directoryKinds=[
           {path:'students',type:'student',label:'Opiskelija',param:'r_student'},
           {path:'teachers',type:'teacher',label:'Opettaja / henkilökunta',param:'r_teacher'},
           {path:'personnel',type:'personnel',label:'Muu henkilökunta',param:'r_personnel'}
         ];
-        // Wilma directory links may contain display badges and teacher initials.
-        // Match against the person's name only, not role labels or initials.
         const personNameFromLink=(link,kind)=>{
           const copy=link.cloneNode(true);
-          copy.querySelectorAll('.badge,.label,.tag,.staff-tag,.teacher-abbreviation,small,abbr,[data-role="badge"]').forEach(el=>el.remove());
-          let value=(copy.textContent||'').replace(/\s+/g,' ').trim();
-          const roleSuffix=/(?:\s*[-–—]\s*|\s+)(?:opiskelija|oppilas|opettaja\s*\/\s*henkilökunta|opettaja|muu\s+henkilökunta|henkilökunta)\s*$/i;
-          const hadRole=roleSuffix.test(value);
-          value=value.replace(roleSuffix,'').trim();
-          // Parenthesized teacher codes are not part of the name.
-          if(kind.type!=='student')value=value.replace(/\s*\([A-ZÅÄÖ0-9]{2,8}\)\s*$/,'').trim();
-          // A separate short uppercase code directly before a role label.
-          if(kind.type!=='student'&&hadRole){
-            const parts=value.split(' ');
-            if(parts.length>=3&&/^[A-ZÅÄÖ]{2,6}$/.test(parts[parts.length-1]))parts.pop();
-            value=parts.join(' ');
+          copy.querySelectorAll('.badge,.label,.tag,.staff-tag,.teacher-abbreviation,small,abbr,[data-role="badge"],[aria-hidden="true"]').forEach(el=>el.remove());
+          return stripDisplayMetadata(copy.textContent||'',kind.type!=='student');
+        };
+        // A stray identifier may remain before a role label. Only trim it when
+        // the complete copied name already matches the preceding name tokens.
+        const comparableName=(candidate,query)=>{
+          const name=stripDisplayMetadata(candidate.name,candidate.type!=='student');
+          const wanted=tokens(query).split(' ').filter(Boolean);
+          const parts=name.split(/\s+/).filter(Boolean);
+          if(wanted.length>=2&&parts.length>wanted.length&&candidate.type!=='student'){
+            const prefix=parts.slice(0,wanted.length).join(' ');
+            const suffix=parts.slice(wanted.length);
+            if(tokens(prefix)===tokens(query)&&suffix.length<=2&&
+              suffix.every(x=>/^[A-Za-zÅÄÖåäö0-9]{2,6}$/.test(x)))
+              return prefix;
           }
-          return value;
+          return name;
         };
         const readPeople=(doc,people,kind)=>{
           const main=doc.querySelector('main#main-content')||doc.querySelector('#main-content')||doc;
@@ -1085,7 +1108,7 @@ try {
               const query=personNameFromInput(clean(name));
               // Compare the top two distinct recipients, including exact-name
               // duplicates: an exact match is not automatically unambiguous.
-              const options=people.map(p=>({...p,score:score(query,p.name)}))
+              const options=people.map(p=>({...p,comparisonName:comparableName(p,query),score:score(query,comparableName(p,query))}))
                 .sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name,'fi'))
                 .slice(0,5);
               const best=options[0],runnerUp=options[1];
@@ -1125,7 +1148,8 @@ try {
                 const placeholder=document.createElement('option');placeholder.value='-1';placeholder.textContent='Valitse osuma…';selector.append(placeholder);
                 row.options.forEach((p,i)=>{
                   const option=document.createElement('option');option.value=String(i);
-                  option.textContent=p.name+' – '+p.label+' ('+(p.score===1?'täsmäosuma':Math.round(p.score*100)+' %')+')';
+                  option.textContent=p.comparisonName+' – '+p.label+' ('+(p.score===1?'täsmäosuma':Math.round(p.score*100)+' %')+')';
+                  option.title='Vertailussa käytetty nimi: '+p.comparisonName;
                   selector.append(option);
                 });
                 selector.value=String(row.selected);
