@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OpenApuri
 // @namespace    https://github.com/ljrant/OpenApuri
-// @version      1.0.43
+// @version      1.0.44
 // @description  OpenApuri: yksi asennus, Wilman työkalut, värikoodatut lisänäkymät ja moduuliasetukset
 // @match        https://*.inschool.fi/*
 // @run-at       document-start
@@ -1062,12 +1062,16 @@ try {
             status.textContent='Ladataan Wilman opiskelija- ja henkilökuntaluetteloita…';
             const {people,reports}=await directory();
             rows=names.map(name=>{
-              const query=clean(name),exact=people.filter(p=>tokens(p.name)===tokens(query));
-              // Approximate matches never replace exact candidates. Show a
-              // limited shortlist; duplicates remain separate by student ID.
-              const options=(exact.length?exact:people.map(p=>({...p,score:score(query,p.name)})).sort((a,b)=>b.score-a.score).slice(0,5))
-                .map(p=>({...p,score:p.score??1}));
-              return {name,options,selected:options.length?0:-1,checked:false};
+              const query=clean(name);
+              // Compare the top two distinct recipients, including exact-name
+              // duplicates: an exact match is not automatically unambiguous.
+              const options=people.map(p=>({...p,score:score(query,p.name)}))
+                .sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name,'fi'))
+                .slice(0,5);
+              const best=options[0],runnerUp=options[1];
+              const nearTie=Boolean(best&&runnerUp&&best.score-runnerUp.score<=0.05+1e-9);
+              const autoChecked=Boolean(best&&best.score>0.75&&!nearTie);
+              return {name,options,selected:best?0:-1,checked:autoChecked,nearTie};
             });
             const scroll=document.createElement('div');scroll.style.cssText='max-height:340px;overflow:auto;border:1px solid #cbd9db;border-radius:6px;margin:6px 0';
             const table=document.createElement('table');table.style.cssText='width:100%;border-collapse:collapse;font:13px/1.35 system-ui';
@@ -1082,7 +1086,7 @@ try {
             const syncSelection=()=>{
               const available=rows.filter(r=>r.selected>=0&&r.options[r.selected]);
               const selected=available.filter(r=>r.checked).length;
-              selectedCount.textContent='Valittu '+selected+' / '+available.length+' löydettyä vastaanottajaa';
+              selectedCount.textContent='Valittu '+selected+' / '+available.length+' löydettyä vastaanottajaa · '+rows.filter(r=>r.nearTie).length+' lähes tasaväkistä osumaparia';
               selectAll.checked=available.length>0&&selected===available.length;
               selectAll.indeterminate=selected>0&&selected<available.length;
             };
@@ -1143,7 +1147,7 @@ try {
             };
             scroll.append(table);output.append(scroll,selectedCount);
             const legend=document.createElement('p');
-            legend.textContent='Vihreä 90–100 % · keltainen 75–89 % · oranssi 51–74 % · punainen 0–50 %. Paras osuma ehdotetaan valmiiksi, mutta jokainen lisättävä vastaanottaja on rastitettava itse.';
+            legend.textContent='Vihreä 90–100 % · keltainen 75–89 % · oranssi 51–74 % · punainen 0–50 %. Yli 75 % osuma rastitetaan automaattisesti vain, jos ero seuraavaan vaihtoehtoon on yli 5 prosenttiyksikköä. Muut valitaan itse.';
             legend.style.cssText='font-size:11px;color:#526b70;margin:4px 0 8px';
             output.append(legend);
             syncSelection();
