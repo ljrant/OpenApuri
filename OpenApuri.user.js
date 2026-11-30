@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OpenApuri
 // @namespace    https://github.com/ljrant/OpenApuri
-// @version      1.0.37
+// @version      1.0.38
 // @description  OpenApuri: yksi asennus, Wilman työkalut, värikoodatut lisänäkymät ja moduuliasetukset
 // @match        https://*.inschool.fi/*
 // @run-at       document-start
@@ -980,7 +980,7 @@ try {
         const box=document.createElement('section');
         box.style.cssText='border:1px solid var(--oa-border,#9cd7c5);border-radius:8px;padding:12px;margin:12px 0';
         const title=document.createElement('h3');title.textContent='Vastaanottajat nimilistasta';box.append(title);
-        const description=document.createElement('p');description.textContent='Liitä nimet yksi per rivi. Opiskelijatunnisteet haetaan Wilman luettelosta yhdellä latauskierroksella. Tarkista ehdotukset ennen lisäämistä.';
+        const description=document.createElement('p');description.textContent='Liitä nimet, hae vastaanottajat ja valitse taulukosta lisättävät henkilöt.';
         description.style.cssText='font-size:12px;margin:4px 0 8px';box.append(description);
         const area=document.createElement('textarea');area.rows=4;area.placeholder='Etunimi Sukunimi\nSukunimi, Etunimi';area.style.cssText='width:100%;box-sizing:border-box;padding:8px';box.append(area);
         const status=document.createElement('p');status.setAttribute('role','status');status.style.cssText='font-size:12px;white-space:pre-wrap';
@@ -1045,7 +1045,7 @@ try {
         }
         let rows=[],busy=false;
         box.append(btn('Liitä leikepöydältä',async()=>{try{area.value=await navigator.clipboard.readText()}catch{area.focus();status.textContent='Liitä nimet Ctrl+V:llä.'}}));
-        const search=btn('Vertaa nimilistaa',async()=>{
+        const search=btn('Hae vastaanottajat',async()=>{
           if(busy)return;
           const names=[...new Map(area.value.split(/[\n\r;\t]+/).map(x=>x.trim()).filter(Boolean).map(x=>[norm(x),x])).values()].slice(0,100);
           if(!names.length){status.textContent='Liitä ensin opiskelijoiden nimet.';return}
@@ -1059,41 +1059,72 @@ try {
               // limited shortlist; duplicates remain separate by student ID.
               const options=(exact.length?exact:people.map(p=>({...p,score:score(query,p.name)})).filter(p=>p.score>=0.58).sort((a,b)=>b.score-a.score).slice(0,5))
                 .map(p=>({...p,score:p.score??1}));
-              return {name,options,selected:exact.length===1?0:-1,confirmed:false};
+              return {name,options,selected:exact.length===1?0:-1,checked:exact.length===1};
             });
+            const scroll=document.createElement('div');scroll.style.cssText='max-height:340px;overflow:auto;border:1px solid #cbd9db;border-radius:6px;margin:6px 0';
+            const table=document.createElement('table');table.style.cssText='width:100%;border-collapse:collapse;font:13px/1.35 system-ui';
+            const head=document.createElement('thead');const heading=document.createElement('tr');
+            const th=(text)=>{const e=document.createElement('th');e.textContent=text;e.style.cssText='position:sticky;top:0;background:#e8f4f1;color:#173c48;text-align:left;padding:7px;border-bottom:1px solid #b5c9c6';return e};
+            const selectAll=document.createElement('input');selectAll.type='checkbox';selectAll.setAttribute('aria-label','Valitse kaikki löydetyt vastaanottajat');
+            const selectHeader=th('');selectHeader.append(selectAll);heading.append(selectHeader,th('Nimilistassa'),th('Wilman vastaanottaja'));
+            head.append(heading);table.append(head);
+            const body=document.createElement('tbody');table.append(body);
+            const checks=[];
+            const selectedCount=document.createElement('p');selectedCount.style.cssText='font-size:12px;margin:6px 0';
+            const syncSelection=()=>{
+              const available=rows.filter(r=>r.selected>=0&&r.options[r.selected]);
+              const selected=available.filter(r=>r.checked).length;
+              selectedCount.textContent='Valittu '+selected+' / '+available.length+' löydettyä vastaanottajaa';
+              selectAll.checked=available.length>0&&selected===available.length;
+              selectAll.indeterminate=selected>0&&selected<available.length;
+            };
             for(const row of rows){
-              const line=document.createElement('div');line.style.cssText='padding:8px 0;border-bottom:1px solid #d5e0e0';
-              const name=document.createElement('strong');name.textContent=row.name;line.append(name);
-              if(!row.options.length){
-                const missing=document.createElement('p');missing.textContent='Ei osumaa luettelossa – ei lisätä.';line.append(missing);output.append(line);continue;
+              const tr=document.createElement('tr');
+              const cell=()=>{const td=document.createElement('td');td.style.cssText='padding:5px 7px;border-bottom:1px solid #e1e9e9;vertical-align:middle';return td};
+              const tickCell=cell(),nameCell=cell(),resultCell=cell();
+              nameCell.textContent=row.name;
+              const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=row.checked;checkbox.disabled=row.selected<0;
+              checkbox.setAttribute('aria-label','Lisää vastaanottajaksi '+row.name);
+              checkbox.onchange=()=>{row.checked=checkbox.checked;syncSelection()};
+              tickCell.append(checkbox);checks.push({row,checkbox});
+              if(row.options.length){
+                const selector=document.createElement('select');selector.setAttribute('aria-label','Wilman vastaanottaja: '+row.name);
+                selector.style.cssText='width:100%;min-width:145px;max-width:100%;padding:4px;font:inherit';
+                const placeholder=document.createElement('option');placeholder.value='-1';placeholder.textContent='Valitse osuma…';selector.append(placeholder);
+                row.options.forEach((p,i)=>{
+                  const option=document.createElement('option');option.value=String(i);
+                  option.textContent=p.name+' ('+(p.score===1?'täsmäosuma':Math.round(p.score*100)+' %')+')';
+                  selector.append(option);
+                });
+                selector.value=String(row.selected);
+                selector.onchange=()=>{
+                  row.selected=Number(selector.value);
+                  row.checked=row.selected>=0;
+                  checkbox.disabled=row.selected<0;
+                  checkbox.checked=row.checked;
+                  syncSelection();
+                };
+                resultCell.append(selector);
+              }else{
+                resultCell.textContent='Ei osumaa';
+                resultCell.style.color='#98552b';
               }
-              const selector=document.createElement('select');selector.setAttribute('aria-label','Vastaanottaja nimelle '+row.name);selector.style.cssText='display:block;width:100%;padding:6px;margin:5px 0';
-              const placeholder=document.createElement('option');placeholder.value='-1';placeholder.textContent='Valitse vastaanottaja…';selector.append(placeholder);
-              row.options.forEach((p,i)=>{
-                const option=document.createElement('option');option.value=String(i);
-                option.textContent=p.name+' ('+(p.score===1?'täsmäosuma':Math.round(p.score*100)+' %')+')';
-                selector.append(option);
-              });
-              selector.value=String(row.selected);
-              const checkbox=document.createElement('input');checkbox.type='checkbox';
-              const confirmLabel=document.createElement('label');confirmLabel.append(checkbox,document.createTextNode(' Vahvistan oikeaksi vastaanottajaksi'));
-              checkbox.onchange=()=>{row.confirmed=checkbox.checked&&row.selected>=0;if(!row.confirmed)checkbox.checked=false};
-              selector.onchange=()=>{row.selected=Number(selector.value);row.confirmed=false;checkbox.checked=false};
-              line.append(selector,confirmLabel);output.append(line);
+              tr.append(tickCell,nameCell,resultCell);body.append(tr);
             }
-            const addRecipients=(all=false)=>{
-              if(busy)return;
-              const eligible=rows.filter(r=>r.selected>=0&&r.options[r.selected]&&(all||r.confirmed));
-              const selected=eligible.map(r=>r.options[r.selected]);
-              if(all){
-                const excluded=rows.filter(r=>!eligible.includes(r));
-                const summary='Lisätään '+selected.length+' opiskelijaa vastaanottajiksi.'+
-                  (excluded.length?'\n\nEi lisätä '+excluded.length+' opiskelijaa, joille ei ole valittu yksiselitteistä osumaa:\n'+excluded.map(r=>r.name).join('\n').slice(0,1200):'')+
-                  '\n\nTarkista vastaanottajat vielä Wilmassa. Jatketaanko?';
-                if(!selected.length||!confirm(summary)){if(!selected.length)status.textContent='Ei yksiselitteisiä tai käsin valittuja osumia lisättäväksi.';return}
+            selectAll.onchange=()=>{
+              for(const {row,checkbox} of checks){
+                if(row.selected<0||!row.options[row.selected])continue;
+                row.checked=selectAll.checked;
+                checkbox.checked=row.checked;
               }
+              syncSelection();
+            };
+            scroll.append(table);output.append(scroll,selectedCount);syncSelection();
+            const addRecipients=()=>{
+              if(busy)return;
+              const selected=rows.filter(r=>r.checked&&r.selected>=0&&r.options[r.selected]).map(r=>r.options[r.selected]);
               const unique=[...new Map(selected.map(p=>[p.id,p])).values()];
-              if(!unique.length){status.textContent='Vahvista ensin vähintään yksi vastaanottaja.';return}
+              if(!unique.length){status.textContent='Valitse taulukosta vähintään yksi vastaanottaja.';return}
               const draft=collectDraft(),params=new URLSearchParams(location.search);
               const allowed=new Set(['r_student','r_teacher','r_personnel','r_guardian','r_class','r_classguardian']);
               const existing=new URLSearchParams();
@@ -1105,7 +1136,7 @@ try {
               const current=getRecipientsSnapshot();
               const hasUnverified=Boolean((current.text||'').trim()||current.inputs?.length||current.visualItems?.length)
                 &&![...existing].length;
-              if(hasUnverified&&!confirm('Nykyisten vastaanottajien tunnisteita ei pystytty varmistamaan. Jatkaminen saattaa korvata aiemmat vastaanottajat. Jatketaanko?'))return;
+              if(hasUnverified){status.textContent='Nykyisiä vastaanottajia ei voida säilyttää luotettavasti. Avaa uusi tyhjä viesti ennen nimilistan lisäämistä.';return}
               const present=new Set(existing.getAll('r_student'));
               for(const p of unique)if(!present.has(p.id)){existing.append('r_student',p.id);present.add(p.id)}
               const url='/messages/compose?'+existing.toString();
@@ -1118,9 +1149,8 @@ try {
               if(saveTimer){clearTimeout(saveTimer);saveTimer=null}
               location.assign(url);
             };
-            output.append(btn('Lisää vahvistetut vastaanottajiksi',()=>addRecipients(false)));
-            output.append(btn('Vahvista ja lisää kaikki',()=>addRecipients(true)));
-            status.textContent='Luettelossa '+people.length+' opiskelijaa ('+pages+' sivua). '+(failed?'Varoitus: '+failed+' luettelosivun lataus epäonnistui. ':'')+'Tarkista ja rastita osumat. Lähetys ei tapahdu automaattisesti.';
+            output.append(btn('Lisää kaikki vastaanottajiksi',addRecipients));
+            status.textContent='Luettelossa '+people.length+' opiskelijaa ('+pages+' sivua). '+(failed?'Varoitus: '+failed+' luettelosivun lataus epäonnistui. ':'')+'Vain rastitetut vastaanottajat lisätään. Viestiä ei lähetetä automaattisesti.';
           }catch(error){status.textContent='Nimilistan vertailu epäonnistui: '+error.message}
           finally{busy=false;search.disabled=false}
         });
