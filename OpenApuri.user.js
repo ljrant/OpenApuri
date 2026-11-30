@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OpenApuri
 // @namespace    https://github.com/ljrant/OpenApuri
-// @version      1.0.41
+// @version      1.0.42
 // @description  OpenApuri: yksi asennus, Wilman työkalut, värikoodatut lisänäkymät ja moduuliasetukset
 // @match        https://*.inschool.fi/*
 // @run-at       document-start
@@ -1065,7 +1065,7 @@ try {
               const query=clean(name),exact=people.filter(p=>tokens(p.name)===tokens(query));
               // Approximate matches never replace exact candidates. Show a
               // limited shortlist; duplicates remain separate by student ID.
-              const options=(exact.length?exact:people.map(p=>({...p,score:score(query,p.name)})).filter(p=>p.score>=0.58).sort((a,b)=>b.score-a.score).slice(0,5))
+              const options=(exact.length?exact:people.map(p=>({...p,score:score(query,p.name)})).sort((a,b)=>b.score-a.score).slice(0,5))
                 .map(p=>({...p,score:p.score??1}));
               return {name,options,selected:options.length?0:-1,checked:exact.length===1};
             });
@@ -1143,7 +1143,7 @@ try {
             };
             scroll.append(table);output.append(scroll,selectedCount);
             const legend=document.createElement('p');
-            legend.textContent='Vihreä ≥ 90 % · keltainen 75–89 % · punainen alle 75 %. Paras osuma on valmiiksi valittu; vain yksiselitteiset täsmäosumat on rastitettu automaattisesti.';
+            legend.textContent='Vihreä ≥ 90 % · keltainen 75–89 % · punainen alle 75 % (myös alle 58 % näytetään). Paras osuma on valmiiksi valittu; vain yksiselitteiset täsmäosumat on rastitettu automaattisesti.';
             legend.style.cssText='font-size:11px;color:#526b70;margin:4px 0 8px';
             output.append(legend);
             syncSelection();
