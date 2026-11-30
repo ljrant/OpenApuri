@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OpenApuri
 // @namespace    https://github.com/ljrant/OpenApuri
-// @version      1.0.40
+// @version      1.0.41
 // @description  OpenApuri: yksi asennus, Wilman työkalut, värikoodatut lisänäkymät ja moduuliasetukset
 // @match        https://*.inschool.fi/*
 // @run-at       document-start
@@ -1191,15 +1191,21 @@ try {
 
       function installRecipientImportButton(){
         if(document.getElementById('oa-recipient-import-open'))return true;
-        const native=$(SEL.recipientsOpen);
-        if(!native||!native.isConnected)return false;
+        const recipientCell=$(SEL.recipientsCell);
+        const native=document.querySelector('#recipients-open')||
+          [...document.querySelectorAll('button,a,[role="button"]')].find(el=>
+            !el.closest('#wt-message-library,#oa-recipient-import-overlay')&&
+            /lisää vastaanottaj/i.test((el.textContent||'').trim())&&
+            (el.closest('form')||el.closest('#messages-recipients-cell')));
+        if(!native?.isConnected&&!recipientCell?.isConnected)return false;
         const trigger=document.createElement('button');
         trigger.type='button';
         trigger.id='oa-recipient-import-open';
         trigger.textContent='Vastaanottajat nimilistasta';
         trigger.title='Lisää vastaanottajia leikepöydälle kopioidusta nimilistasta';
         trigger.style.cssText='display:inline-flex;align-items:center;margin:4px 6px;padding:7px 11px;background:var(--oa-primary,#147c6e);color:white;border:1px solid var(--oa-primary,#147c6e);border-radius:5px;cursor:pointer;font:inherit;vertical-align:middle';
-        native.insertAdjacentElement('afterend',trigger);
+        if(native?.isConnected)native.insertAdjacentElement('afterend',trigger);
+        else recipientCell.insertAdjacentElement('afterend',trigger);
         const overlay=document.createElement('div');overlay.id='oa-recipient-import-overlay';
         overlay.hidden=true;
         overlay.style.cssText='position:fixed;inset:0;z-index:2147483640;background:rgba(13,33,40,.48);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box';
@@ -1226,7 +1232,8 @@ try {
           if(installRecipientImportButton())observer.disconnect();
         });
         observer.observe(document.documentElement,{childList:true,subtree:true});
-        setTimeout(()=>observer.disconnect(),20000);
+        // Wilma may mount the recipient controls after asynchronous compose initialization.
+        // Keep watching until the control has been attached, including slower connections.
       }
 
       function draw(){
