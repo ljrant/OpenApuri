@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OpenApuri
 // @namespace    https://github.com/ljrant/OpenApuri
-// @version      1.0.33
+// @version      1.0.34
 // @description  OpenApuri: yksi asennus, Wilman työkalut, värikoodatut lisänäkymät ja moduuliasetukset
 // @match        https://*.inschool.fi/*
 // @run-at       document-start
@@ -977,7 +977,7 @@ try {
       // Clipboard-to-student recipient review: never auto-confirm fuzzy matches.
       function studentImport(){
         const box=document.createElement('section');box.style.cssText='border:1px solid #9cd7c5;border-radius:8px;padding:12px;margin:12px 0';
-        const title=document.createElement('h3');title.textContent='Opiskelijat nimilistasta';box.append(title);
+        const title=document.createElement('h3');title.textContent='Vastaanottajat nimilistasta';box.append(title);
         const area=document.createElement('textarea');area.rows=4;area.placeholder='Etunimi Sukunimi\nSukunimi, Etunimi';area.style.cssText='width:100%;box-sizing:border-box;padding:8px';box.append(area);
         const output=document.createElement('div'),status=document.createElement('p');status.setAttribute('role','status');
         const btn=(name,action)=>{const e=document.createElement('button');e.type='button';e.textContent=name;e.onclick=action;e.style.cssText='padding:7px;margin:5px;border:1px solid #9bb9c8;border-radius:5px';return e};
