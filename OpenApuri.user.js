@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OpenApuri
 // @namespace    https://github.com/ljrant/OpenApuri
-// @version      1.0.35
+// @version      1.0.36
 // @description  OpenApuri: yksi asennus, Wilman työkalut, värikoodatut lisänäkymät ja moduuliasetukset
 // @match        https://*.inschool.fi/*
 // @run-at       document-start
@@ -1081,9 +1081,17 @@ try {
               selector.onchange=()=>{row.selected=Number(selector.value);row.confirmed=false;checkbox.checked=false};
               line.append(selector,confirmLabel);output.append(line);
             }
-            output.append(btn('Lisää vahvistetut vastaanottajiksi',()=>{
+            const addRecipients=(all=false)=>{
               if(busy)return;
-              const selected=rows.filter(r=>r.confirmed&&r.selected>=0).map(r=>r.options[r.selected]);
+              const eligible=rows.filter(r=>r.selected>=0&&r.options[r.selected]&&(all||r.confirmed));
+              const selected=eligible.map(r=>r.options[r.selected]);
+              if(all){
+                const excluded=rows.filter(r=>!eligible.includes(r));
+                const summary='Lisätään '+selected.length+' opiskelijaa vastaanottajiksi.'+
+                  (excluded.length?'\n\nEi lisätä '+excluded.length+' opiskelijaa, joille ei ole valittu yksiselitteistä osumaa:\n'+excluded.map(r=>r.name).join('\n').slice(0,1200):'')+
+                  '\n\nTarkista vastaanottajat vielä Wilmassa. Jatketaanko?';
+                if(!selected.length||!confirm(summary)){if(!selected.length)status.textContent='Ei yksiselitteisiä tai käsin valittuja osumia lisättäväksi.';return}
+              }
               const unique=[...new Map(selected.map(p=>[p.id,p])).values()];
               if(!unique.length){status.textContent='Vahvista ensin vähintään yksi vastaanottaja.';return}
               const draft=collectDraft(),params=new URLSearchParams(location.search);
@@ -1109,7 +1117,9 @@ try {
               }));
               if(saveTimer){clearTimeout(saveTimer);saveTimer=null}
               location.assign(url);
-            }));
+            };
+            output.append(btn('Lisää vahvistetut vastaanottajiksi',()=>addRecipients(false)));
+            output.append(btn('Vahvista ja lisää kaikki',()=>addRecipients(true)));
             status.textContent='Luettelossa '+people.length+' opiskelijaa ('+pages+' sivua). '+(failed?'Varoitus: '+failed+' luettelosivun lataus epäonnistui. ':'')+'Tarkista ja rastita osumat. Lähetys ei tapahdu automaattisesti.';
           }catch(error){status.textContent='Nimilistan vertailu epäonnistui: '+error.message}
           finally{busy=false;search.disabled=false}
