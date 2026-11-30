@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OpenApuri
 // @namespace    https://github.com/ljrant/OpenApuri
-// @version      1.0.42
+// @version      1.0.43
 // @description  OpenApuri: yksi asennus, Wilman työkalut, värikoodatut lisänäkymät ja moduuliasetukset
 // @match        https://*.inschool.fi/*
 // @run-at       document-start
@@ -1067,7 +1067,7 @@ try {
               // limited shortlist; duplicates remain separate by student ID.
               const options=(exact.length?exact:people.map(p=>({...p,score:score(query,p.name)})).sort((a,b)=>b.score-a.score).slice(0,5))
                 .map(p=>({...p,score:p.score??1}));
-              return {name,options,selected:options.length?0:-1,checked:exact.length===1};
+              return {name,options,selected:options.length?0:-1,checked:false};
             });
             const scroll=document.createElement('div');scroll.style.cssText='max-height:340px;overflow:auto;border:1px solid #cbd9db;border-radius:6px;margin:6px 0';
             const table=document.createElement('table');table.style.cssText='width:100%;border-collapse:collapse;font:13px/1.35 system-ui';
@@ -1112,16 +1112,16 @@ try {
                   if(!match){scoreBadge.textContent='—';scoreBadge.style.background='#edf0f2';scoreBadge.style.color='#536673';return}
                   const pct=Math.round(match.score*100);
                   scoreBadge.textContent=pct+' %';
-                  scoreBadge.style.background=pct>=90?'#d7f0dd':pct>=75?'#fff0c9':'#fbe0dc';
-                  scoreBadge.style.color=pct>=90?'#185d34':pct>=75?'#7b5300':'#96372b';
-                  scoreBadge.title=pct>=90?'Hyvä nimiosuma':pct>=75?'Kohtalainen nimiosuma – tarkista':'Epävarma nimiosuma – tarkista huolellisesti';
+                  scoreBadge.style.background=pct>=90?'#d7f0dd':pct>=75?'#fff0c9':pct>=51?'#ffe1c1':'#fbe0dc';
+                  scoreBadge.style.color=pct>=90?'#185d34':pct>=75?'#7b5300':pct>=51?'#85470a':'#96372b';
+                  scoreBadge.title=pct>=90?'90–100 % · hyvä osuma':pct>=75?'75–89 % · kohtalainen osuma':pct>=51?'51–74 % · heikko osuma':'0–50 % · erittäin heikko osuma';
                 };
                 scoreCell.append(scoreBadge);refreshScore();
                 selector.onchange=()=>{
                   row.selected=Number(selector.value);
-                  row.checked=row.selected>=0;
+                  row.checked=false;
                   checkbox.disabled=row.selected<0;
-                  checkbox.checked=row.checked;
+                  checkbox.checked=false;
                   refreshScore();
                   syncSelection();
                 };
@@ -1143,7 +1143,7 @@ try {
             };
             scroll.append(table);output.append(scroll,selectedCount);
             const legend=document.createElement('p');
-            legend.textContent='Vihreä ≥ 90 % · keltainen 75–89 % · punainen alle 75 % (myös alle 58 % näytetään). Paras osuma on valmiiksi valittu; vain yksiselitteiset täsmäosumat on rastitettu automaattisesti.';
+            legend.textContent='Vihreä 90–100 % · keltainen 75–89 % · oranssi 51–74 % · punainen 0–50 %. Paras osuma ehdotetaan valmiiksi, mutta jokainen lisättävä vastaanottaja on rastitettava itse.';
             legend.style.cssText='font-size:11px;color:#526b70;margin:4px 0 8px';
             output.append(legend);
             syncSelection();
