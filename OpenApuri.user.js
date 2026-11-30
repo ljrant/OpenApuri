@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OpenApuri
 // @namespace    https://github.com/ljrant/OpenApuri
-// @version      1.0.39
+// @version      1.0.40
 // @description  OpenApuri: yksi asennus, Wilman työkalut, värikoodatut lisänäkymät ja moduuliasetukset
 // @match        https://*.inschool.fi/*
 // @run-at       document-start
@@ -1067,14 +1067,14 @@ try {
               // limited shortlist; duplicates remain separate by student ID.
               const options=(exact.length?exact:people.map(p=>({...p,score:score(query,p.name)})).filter(p=>p.score>=0.58).sort((a,b)=>b.score-a.score).slice(0,5))
                 .map(p=>({...p,score:p.score??1}));
-              return {name,options,selected:exact.length===1?0:-1,checked:exact.length===1};
+              return {name,options,selected:options.length?0:-1,checked:exact.length===1};
             });
             const scroll=document.createElement('div');scroll.style.cssText='max-height:340px;overflow:auto;border:1px solid #cbd9db;border-radius:6px;margin:6px 0';
             const table=document.createElement('table');table.style.cssText='width:100%;border-collapse:collapse;font:13px/1.35 system-ui';
             const head=document.createElement('thead');const heading=document.createElement('tr');
             const th=(text)=>{const e=document.createElement('th');e.textContent=text;e.style.cssText='position:sticky;top:0;background:#e8f4f1;color:#173c48;text-align:left;padding:7px;border-bottom:1px solid #b5c9c6';return e};
             const selectAll=document.createElement('input');selectAll.type='checkbox';selectAll.setAttribute('aria-label','Valitse kaikki löydetyt vastaanottajat');
-            const selectHeader=th('');selectHeader.append(selectAll);heading.append(selectHeader,th('Nimilistassa'),th('Wilman vastaanottaja'));
+            const selectHeader=th('');selectHeader.append(selectAll);heading.append(selectHeader,th('Nimilistassa'),th('Wilman vastaanottaja'),th('Osumatarkkuus'));
             head.append(heading);table.append(head);
             const body=document.createElement('tbody');table.append(body);
             const checks=[];
@@ -1089,7 +1089,7 @@ try {
             for(const row of rows){
               const tr=document.createElement('tr');
               const cell=()=>{const td=document.createElement('td');td.style.cssText='padding:5px 7px;border-bottom:1px solid #e1e9e9;vertical-align:middle';return td};
-              const tickCell=cell(),nameCell=cell(),resultCell=cell();
+              const tickCell=cell(),nameCell=cell(),resultCell=cell(),scoreCell=cell();
               nameCell.textContent=row.name;
               const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=row.checked;checkbox.disabled=row.selected<0;
               checkbox.setAttribute('aria-label','Lisää vastaanottajaksi '+row.name);
@@ -1105,19 +1105,33 @@ try {
                   selector.append(option);
                 });
                 selector.value=String(row.selected);
+                const scoreBadge=document.createElement('span');
+                scoreBadge.style.cssText='display:inline-block;min-width:45px;padding:3px 6px;border-radius:5px;text-align:center;font-weight:700;white-space:nowrap';
+                const refreshScore=()=>{
+                  const match=row.options[row.selected];
+                  if(!match){scoreBadge.textContent='—';scoreBadge.style.background='#edf0f2';scoreBadge.style.color='#536673';return}
+                  const pct=Math.round(match.score*100);
+                  scoreBadge.textContent=pct+' %';
+                  scoreBadge.style.background=pct>=90?'#d7f0dd':pct>=75?'#fff0c9':'#fbe0dc';
+                  scoreBadge.style.color=pct>=90?'#185d34':pct>=75?'#7b5300':'#96372b';
+                  scoreBadge.title=pct>=90?'Hyvä nimiosuma':pct>=75?'Kohtalainen nimiosuma – tarkista':'Epävarma nimiosuma – tarkista huolellisesti';
+                };
+                scoreCell.append(scoreBadge);refreshScore();
                 selector.onchange=()=>{
                   row.selected=Number(selector.value);
                   row.checked=row.selected>=0;
                   checkbox.disabled=row.selected<0;
                   checkbox.checked=row.checked;
+                  refreshScore();
                   syncSelection();
                 };
                 resultCell.append(selector);
               }else{
                 resultCell.textContent='Ei osumaa';
                 resultCell.style.color='#98552b';
+                scoreCell.textContent='—';
               }
-              tr.append(tickCell,nameCell,resultCell);body.append(tr);
+              tr.append(tickCell,nameCell,resultCell,scoreCell);body.append(tr);
             }
             selectAll.onchange=()=>{
               for(const {row,checkbox} of checks){
@@ -1127,7 +1141,12 @@ try {
               }
               syncSelection();
             };
-            scroll.append(table);output.append(scroll,selectedCount);syncSelection();
+            scroll.append(table);output.append(scroll,selectedCount);
+            const legend=document.createElement('p');
+            legend.textContent='Vihreä ≥ 90 % · keltainen 75–89 % · punainen alle 75 %. Paras osuma on valmiiksi valittu; vain yksiselitteiset täsmäosumat on rastitettu automaattisesti.';
+            legend.style.cssText='font-size:11px;color:#526b70;margin:4px 0 8px';
+            output.append(legend);
+            syncSelection();
             const addRecipients=()=>{
               if(busy)return;
               const selected=rows.filter(r=>r.checked&&r.selected>=0&&r.options[r.selected]).map(r=>r.options[r.selected]);
