@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OpenApuri
 // @namespace    https://github.com/ljrant/OpenApuri
-// @version      1.0.44
+// @version      1.0.45
 // @description  OpenApuri: yksi asennus, Wilman työkalut, värikoodatut lisänäkymät ja moduuliasetukset
 // @match        https://*.inschool.fi/*
 // @run-at       document-start
@@ -991,18 +991,38 @@ try {
         const clean=x=>String(x||'').trim().replace(/^([^,]+),\s*(.+)$/,'$2 $1');
         const dist=(a,b)=>{a=tokens(a);b=tokens(b);let row=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){let p=row[0];row[0]=i;for(let j=1;j<=b.length;j++){let v=row[j];row[j]=Math.min(row[j]+1,row[j-1]+1,p+(a[i-1]===b[j-1]?0:1));p=v}}return row[b.length]};
         const score=(a,b)=>{const x=tokens(a),y=tokens(b);if(!x||!y)return 0;if(x===y)return 1;const shared=x.split(' ').filter(z=>y.split(' ').includes(z)).length/Math.max(x.split(' ').length,y.split(' ').length);return 0.65*(1-dist(a,b)/Math.max(x.length,y.length))+0.35*shared};
+        const personNameFromInput=value=>String(value||'').replace(/(?:\s*[-–—]\s*|\s+)(?:opiskelija|oppilas|opettaja\s*\/\s*henkilökunta|opettaja|muu\s+henkilökunta|henkilökunta)\s*$/i,'').trim();
         const directoryKinds=[
           {path:'students',type:'student',label:'Opiskelija',param:'r_student'},
           {path:'teachers',type:'teacher',label:'Opettaja / henkilökunta',param:'r_teacher'},
           {path:'personnel',type:'personnel',label:'Muu henkilökunta',param:'r_personnel'}
         ];
+        // Wilma directory links may contain display badges and teacher initials.
+        // Match against the person's name only, not role labels or initials.
+        const personNameFromLink=(link,kind)=>{
+          const copy=link.cloneNode(true);
+          copy.querySelectorAll('.badge,.label,.tag,.staff-tag,.teacher-abbreviation,small,abbr,[data-role="badge"]').forEach(el=>el.remove());
+          let value=(copy.textContent||'').replace(/\s+/g,' ').trim();
+          const roleSuffix=/(?:\s*[-–—]\s*|\s+)(?:opiskelija|oppilas|opettaja\s*\/\s*henkilökunta|opettaja|muu\s+henkilökunta|henkilökunta)\s*$/i;
+          const hadRole=roleSuffix.test(value);
+          value=value.replace(roleSuffix,'').trim();
+          // Parenthesized teacher codes are not part of the name.
+          if(kind.type!=='student')value=value.replace(/\s*\([A-ZÅÄÖ0-9]{2,8}\)\s*$/,'').trim();
+          // A separate short uppercase code directly before a role label.
+          if(kind.type!=='student'&&hadRole){
+            const parts=value.split(' ');
+            if(parts.length>=3&&/^[A-ZÅÄÖ]{2,6}$/.test(parts[parts.length-1]))parts.pop();
+            value=parts.join(' ');
+          }
+          return value;
+        };
         const readPeople=(doc,people,kind)=>{
           const main=doc.querySelector('main#main-content')||doc.querySelector('#main-content')||doc;
           for(const link of main.querySelectorAll('a[href]')){
             let url;try{url=new URL(link.getAttribute('href'),location.origin)}catch{continue}
             const match=url.origin===location.origin&&new RegExp('^/profiles/'+kind.path+'/(\\d+)/?$').exec(url.pathname);
             if(!match)continue;
-            const name=(link.textContent||'').replace(/\s+/g,' ').trim();
+            const name=personNameFromLink(link,kind);
             if(name.length>2&&name.length<120)people.set(kind.type+':'+match[1],{id:match[1],name,type:kind.type,label:kind.label,param:kind.param});
           }
         };
@@ -1062,7 +1082,7 @@ try {
             status.textContent='Ladataan Wilman opiskelija- ja henkilökuntaluetteloita…';
             const {people,reports}=await directory();
             rows=names.map(name=>{
-              const query=clean(name);
+              const query=personNameFromInput(clean(name));
               // Compare the top two distinct recipients, including exact-name
               // duplicates: an exact match is not automatically unambiguous.
               const options=people.map(p=>({...p,score:score(query,p.name)}))
